@@ -1,2 +1,6 @@
-# KM-Messenger
-A real-time web chat application built with Node.js, Express, Socket.IO, and SQLite. Features email OTP verification, unique KM user IDs, 30 MB media sharing, one-time view media, disappearing timers, message replies, emoji reactions, and live read receipts.
+# KM Messenger
+Fast, Secure & Effortless messaging.
+
+> 🚧 **Status: Active Development** — Core real-time messaging, email OTP authentication, media sharing, disappearing timers, and reactions are live. Profile picture uploads and message deletion are currently in progress.
+
+Full setup instructions and documentation will be published upon final release.
