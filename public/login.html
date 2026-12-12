@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KM — Sign In</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .km-custom-logo {
+      width: 84px;
+      height: 84px;
+      object-fit: cover;
+      border-radius: 20px;
+      margin: 10px auto 12px;
+      display: block;
+      box-shadow: 0 8px 20px rgba(36, 123, 196, 0.22);
+    }
+    .forgot-link-row {
+      text-align: right;
+      margin: -6px 0 14px;
+    }
+    .text-link-btn {
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .text-link-btn:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+   <div class="brand-header">
+     <div style="width: 92px; height: 92px; margin: 10px auto 12px; overflow: hidden; border-radius: 22px;">
+       <img
+         src="/logo.png"
+         alt="KM"
+         style="width: 100%; height: 100%; object-fit: cover; transform: scale(1.32);"
+       />
+     </div>
+     <p>Fast, Secure &amp; Effortless messaging.</p>
+   </div>
+
+      <div class="auth-tabs" id="authTabs">
+        <button type="button" class="auth-tab active" id="tabLogin">Login</button>
+        <button type="button" class="auth-tab" id="tabRegister">Verify &amp; Sign Up</button>
+      </div>
+
+      <!-- LOGIN FORM -->
+      <form id="loginForm">
+        <div class="form-group">
+          <label>User ID (e.g., KM-123456), Username, or Email</label>
+          <input type="text" id="loginId" placeholder="Enter your User ID or Username" required />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="loginPassword" placeholder="Enter your password" required />
+        </div>
+        <div class="forgot-link-row">
+          <button type="button" class="text-link-btn" id="openForgotBtn">Forgot Password?</button>
+        </div>
+        <button type="submit" class="btn">Sign In to KM</button>
+      </form>
+
+      <!-- REGISTRATION WITH EMAIL VERIFICATION -->
+      <div id="registerFlow" class="hidden">
+        <div id="stepEmail">
+          <div class="form-group">
+            <label>Email Address</label>
+            <input type="email" id="regEmail" placeholder="you@example.com" />
+          </div>
+          <button type="button" class="btn" id="sendOtpBtn">Send Verification Code</button>
+        </div>
+
+        <div id="stepOtp" class="hidden">
+          <div class="form-group">
+            <label>Enter 6-Digit Email Verification Code</label>
+            <input type="text" id="regOtp" maxlength="6" placeholder="123456" />
+          </div>
+          <button type="button" class="btn" id="verifyOtpBtn">Verify Email</button>
+        </div>
+
+        <form id="stepProfile" class="hidden">
+          <div class="form-group">
+            <label>Choose Username</label>
+            <input type="text" id="regUsername" placeholder="e.g., kiran_m" required />
+          </div>
+          <div class="form-group">
+            <label>Create Password (min 6 chars)</label>
+            <input type="password" id="regPassword" placeholder="Create strong password" required />
+          </div>
+          <button type="submit" class="btn">Create Account &amp; Enter KM</button>
+        </form>
+      </div>
+
+      <!-- FORGOT PASSWORD FLOW -->
+      <div id="forgotFlow" class="hidden">
+        <div id="fpStepEmail">
+          <div class="form-group">
+            <label>Registered Email Address</label>
+            <input type="email" id="fpEmail" placeholder="Enter your registered email" />
+          </div>
+          <button type="button" class="btn" id="fpSendOtpBtn">Send Reset Code</button>
+        </div>
+
+        <div id="fpStepOtp" class="hidden">
+          <div class="form-group">
+            <label>Enter 6-Digit Reset Code</label>
+            <input type="text" id="fpOtp" maxlength="6" placeholder="123456" />
+          </div>
+          <button type="button" class="btn" id="fpVerifyOtpBtn">Verify Code</button>
+        </div>
+
+        <form id="fpStepNewPass" class="hidden">
+          <div class="form-group">
+            <label>New Password (min 6 chars)</label>
+            <input type="password" id="fpNewPassword" placeholder="Enter new password" required />
+          </div>
+          <button type="submit" class="btn">Reset Password</button>
+        </form>
+
+        <div style="text-align:center; margin-top:14px;">
+          <button type="button" class="text-link-btn" id="backToLoginBtn">← Back to Login</button>
+        </div>
+      </div>
+
+      <div id="statusMsg" class="status-msg"></div>
+    </div>
+  </div>
+
+  <script>
+    const tabLogin = document.getElementById('tabLogin');
+    const tabRegister = document.getElementById('tabRegister');
+    const authTabs = document.getElementById('authTabs');
+    const loginForm = document.getElementById('loginForm');
+    const registerFlow = document.getElementById('registerFlow');
+    const forgotFlow = document.getElementById('forgotFlow');
+    const statusMsg = document.getElementById('statusMsg');
+
+    function setStatus(text, isError = false) {
+      statusMsg.textContent = text;
+      statusMsg.className = 'status-msg ' + (isError ? 'error' : 'success');
+    }
+
+    function showLoginView() {
+      authTabs.classList.remove('hidden');
+      tabLogin.classList.add('active');
+      tabRegister.classList.remove('active');
+      loginForm.classList.remove('hidden');
+      registerFlow.classList.add('hidden');
+      forgotFlow.classList.add('hidden');
+      setStatus('');
+    }
+
+    tabLogin.addEventListener('click', showLoginView);
+
+    tabRegister.addEventListener('click', () => {
+      tabRegister.classList.add('active');
+      tabLogin.classList.remove('active');
+      registerFlow.classList.remove('hidden');
+      loginForm.classList.add('hidden');
+      forgotFlow.classList.add('hidden');
+      setStatus('');
+    });
+
+    // Open & Close Forgot Password
+    document.getElementById('openForgotBtn').addEventListener('click', () => {
+      authTabs.classList.add('hidden');
+      loginForm.classList.add('hidden');
+      registerFlow.classList.add('hidden');
+      forgotFlow.classList.remove('hidden');
+      document.getElementById('fpStepEmail').classList.remove('hidden');
+      document.getElementById('fpStepOtp').classList.add('hidden');
+      document.getElementById('fpStepNewPass').classList.add('hidden');
+      setStatus('');
+    });
+
+    document.getElementById('backToLoginBtn').addEventListener('click', showLoginView);
+
+    // Login Handler
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setStatus('Signing in...');
+      const loginId = document.getElementById('loginId').value;
+      const password = document.getElementById('loginPassword').value;
+
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ loginId, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+      window.location.href = '/chat.html';
+    });
+
+    // Registration Step 1: Send OTP
+    document.getElementById('sendOtpBtn').addEventListener('click', async () => {
+      const email = document.getElementById('regEmail').value;
+      setStatus('Sending verification code...');
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      setStatus(data.message);
+      document.getElementById('stepEmail').classList.add('hidden');
+      document.getElementById('stepOtp').classList.remove('hidden');
+    });
+
+    // Registration Step 2: Verify OTP
+    document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
+      const email = document.getElementById('regEmail').value;
+      const code = document.getElementById('regOtp').value;
+      setStatus('Verifying code...');
+      const res = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      setStatus('Email verified! Set your username & password.');
+      document.getElementById('stepOtp').classList.add('hidden');
+      document.getElementById('stepProfile').classList.remove('hidden');
+    });
+
+    // Registration Step 3: Complete Registration
+    document.getElementById('stepProfile').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('regEmail').value;
+      const username = document.getElementById('regUsername').value;
+      const password = document.getElementById('regPassword').value;
+
+      setStatus('Creating your KM account...');
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, username, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      alert(`Account created! Your unique User ID is: ${data.user_uid}`);
+      window.location.href = '/chat.html';
+    });
+
+    // Forgot Password Step 1: Send OTP
+    document.getElementById('fpSendOtpBtn').addEventListener('click', async () => {
+      const email = document.getElementById('fpEmail').value;
+      setStatus('Sending password reset code...');
+      const res = await fetch('/api/forgot-password/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      setStatus(data.message);
+      document.getElementById('fpStepEmail').classList.add('hidden');
+      document.getElementById('fpStepOtp').classList.remove('hidden');
+    });
+
+    // Forgot Password Step 2: Verify OTP
+    document.getElementById('fpVerifyOtpBtn').addEventListener('click', async () => {
+      const email = document.getElementById('fpEmail').value;
+      const code = document.getElementById('fpOtp').value;
+      setStatus('Verifying reset code...');
+      const res = await fetch('/api/forgot-password/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      setStatus('Code verified! Enter your new password.');
+      document.getElementById('fpStepOtp').classList.add('hidden');
+      document.getElementById('fpStepNewPass').classList.remove('hidden');
+    });
+
+    // Forgot Password Step 3: Reset Password
+    document.getElementById('fpStepNewPass').addEventListener('submit', async (e) => {
+      e.preventEventDefault();
+      const email = document.getElementById('fpEmail').value;
+      const code = document.getElementById('fpOtp').value;
+      const password = document.getElementById('fpNewPassword').value;
+
+      setStatus('Resetting password...');
+      const res = await fetch('/api/forgot-password/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return setStatus(data.error, true);
+
+      setStatus('Password reset successfully. You can now log in.');
+      setTimeout(showLoginView, 1200);
+    });
+  </script>
+</body>
+</html>

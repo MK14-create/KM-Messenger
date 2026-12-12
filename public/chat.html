@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KM</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+  <div class="app-container">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="my-profile">
+          <div class="km-logo-sm">KM</div>
+          <div class="my-info">
+            <h3 id="myUsername">Loading...</h3>
+            <span id="myUid">ID: KM-000000</span>
+          </div>
+        </div>
+        <button type="button" class="logout-btn" id="logoutBtn">Logout</button>
+      </div>
+
+      <div class="search-box">
+        <input type="text" id="userSearch" placeholder="Search users by name or ID..." />
+      </div>
+
+      <div class="user-list" id="userList"></div>
+    </aside>
+
+    <main class="chat-main">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-pill">Select a user from the left to start messaging</div>
+      </div>
+
+      <div id="activeChat" class="hidden" style="display:flex; flex-direction:column; height:100%;">
+        <header class="chat-header">
+          <div class="chat-peer-info">
+            <div class="avatar" id="peerAvatar">U</div>
+            <div>
+              <h3 id="peerName">Username</h3>
+              <p id="peerSubtitle">ID: KM-000000</p>
+            </div>
+          </div>
+
+          <div class="timer-control" title="Auto-hide sent messages from chat after timer">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="13" r="8"></circle>
+              <path d="M12 9v4l2.5 2.5"></path>
+              <path d="M9 2h6"></path>
+            </svg>
+            <span>Disappear:</span>
+            <select id="disappearSelect" class="timer-select">
+              <option value="0">Off</option>
+              <option value="10">Immediate (10s)</option>
+              <option value="60">1 Min</option>
+              <option value="120">2 Mins</option>
+              <option value="180">3 Mins</option>
+              <option value="240">4 Mins</option>
+              <option value="300">5 Mins</option>
+            </select>
+          </div>
+        </header>
+
+        <div class="messages-area" id="messagesArea"></div>
+
+        <div class="composer-wrapper">
+          <div class="reply-preview-bar hidden" id="replyBar">
+            <div>
+              <strong id="replyToSender" style="color:#3390ec;display:block;">Replying to User</strong>
+              <span id="replyToText" style="color:#667781;">Message preview</span>
+            </div>
+            <button type="button" id="cancelReplyBtn" style="border:none;background:none;color:#e53935;font-weight:bold;cursor:pointer;font-size:14px;">✕</button>
+          </div>
+
+          <div class="attachment-bar hidden" id="attachmentBar">
+            <span id="attachmentName">file.png</span>
+            <div style="display:flex; align-items:center; gap:12px;">
+              <label class="onetime-toggle" id="oneTimeLabel">
+                <input type="checkbox" id="oneTimeCheck" /> 1x One-Time View
+              </label>
+              <button type="button" id="clearFileBtn" style="border:none;background:none;color:#e53935;font-weight:bold;cursor:pointer;">✕</button>
+            </div>
+          </div>
+
+          <form class="composer-row" id="messageForm">
+            <input type="file" id="fileInput" class="hidden" />
+            <button type="button" class="attach-btn" id="attachBtn" title="Attach Photo, Video, Audio, or Document (Max 30MB)">
+              <svg viewBox="0 0 24 24">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+            </button>
+            <input type="text" class="composer-input" id="msgInput" placeholder="Write a message..." autocomplete="off" />
+            <button type="submit" class="send-btn" id="sendBtn" title="Send">
+              <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="oneTimeModal">
+    <div class="modal-box">
+      <div id="oneTimeContent"></div>
+      <button type="button" class="btn" id="closeModalBtn" style="margin-top:12px;">Close (Media Will Expire)</button>
+    </div>
+  </div>
+
+  <script>
+    const QUICK_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+    let currentUser = null;
+    let allUsers = [];
+    let onlineUserIds = new Set();
+    let selectedPeer = null;
+    let selectedFile = null;
+    let replyTarget = null;
+    let socket = null;
+    let typingTimeout = null;
+
+    function formatTimerLabel(sec) {
+      if (sec === 10) return '10s';
+      if (sec >= 60) return Math.round(sec / 60) + 'm';
+      return sec + 's';
+    }
+
+    async function init() {
+      try {
+        const meRes = await fetch('/api/me');
+        if (!meRes.ok) {
+          window.location.href = '/login.html';
+          return;
+        }
+        currentUser = await meRes.json();
+        document.getElementById('myUsername').textContent = currentUser.username;
+        document.getElementById('myUid').textContent = 'ID: ' + currentUser.user_uid;
+
+        await loadUsers();
+        connectSocket();
+      } catch (err) {
+        console.error('Init error:', err);
+      }
+    }
+
+    async function loadUsers() {
+      const res = await fetch('/api/users');
+      if (!res.ok) return;
+      allUsers = await res.json();
+      renderUsers();
+    }
+
+    function renderUsers() {
+      const filter = document.getElementById('userSearch').value.toLowerCase();
+      const listEl = document.getElementById('userList');
+      listEl.innerHTML = '';
+
+      const filtered = allUsers.filter(function(u) {
+        return u.username.toLowerCase().includes(filter) || u.user_uid.toLowerCase().includes(filter);
+      });
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:20px;text-align:center;color:#667781;font-size:12.5px;';
+        empty.textContent = 'No other users found. Open an Incognito tab to register a second user!';
+        listEl.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach(function(user) {
+        const isOnline = onlineUserIds.has(user.id);
+        const div = document.createElement('div');
+        div.className = 'user-item' + (selectedPeer && selectedPeer.id === user.id ? ' active' : '');
+
+        const avatar = document.createElement('div');
+        avatar.className = 'avatar';
+        avatar.textContent = user.username.slice(0, 2).toUpperCase();
+
+        const meta = document.createElement('div');
+        meta.className = 'user-meta';
+
+        const top = document.createElement('div');
+        top.className = 'user-meta-top';
+
+        const name = document.createElement('span');
+        name.className = 'user-name';
+        name.textContent = user.username;
+
+        const uid = document.createElement('span');
+        uid.className = 'user-uid-tag';
+        uid.textContent = user.user_uid;
+
+        top.appendChild(name);
+        top.appendChild(uid);
+
+        const status = document.createElement('div');
+        status.className = 'user-status' + (isOnline ? ' online' : '');
+        status.textContent = isOnline ? '● Online' : 'Offline';
+
+        meta.appendChild(top);
+        meta.appendChild(status);
+        div.appendChild(avatar);
+        div.appendChild(meta);
+
+        div.addEventListener('click', function() { selectPeer(user); });
+        listEl.appendChild(div);
+      });
+    }
+
+    async function selectPeer(user) {
+      selectedPeer = user;
+      clearReply();
+      renderUsers();
+
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('activeChat').classList.remove('hidden');
+
+      document.getElementById('peerAvatar').textContent = user.username.slice(0, 2).toUpperCase();
+      document.getElementById('peerName').textContent = user.username;
+      updatePeerSubtitle();
+
+      const res = await fetch('/api/messages/' + user.id);
+      const messages = await res.json();
+      const area = document.getElementById('messagesArea');
+      area.innerHTML = '';
+      messages.forEach(renderMessage);
+      area.scrollTop = area.scrollHeight;
+    }
+
+    function updatePeerSubtitle() {
+      if (!selectedPeer) return;
+      const isOnline = onlineUserIds.has(selectedPeer.id);
+      document.getElementById('peerSubtitle').textContent =
+        selectedPeer.user_uid + ' • ' + (isOnline ? 'Online' : 'Offline');
+    }
+
+    function setReply(msg) {
+      const senderName = msg.sender_id === currentUser.id ? currentUser.username : selectedPeer.username;
+      const preview = msg.text || ('[' + (msg.media_type || 'Media').toUpperCase() + ']');
+      replyTarget = { id: msg.id, sender: senderName, preview: preview };
+
+      document.getElementById('replyToSender').textContent = 'Replying to ' + senderName;
+      document.getElementById('replyToText').textContent = preview;
+      document.getElementById('replyBar').classList.remove('hidden');
+      document.getElementById('msgInput').focus();
+    }
+
+    function clearReply() {
+      replyTarget = null;
+      document.getElementById('replyBar').classList.add('hidden');
+    }
+
+    document.getElementById('cancelReplyBtn').addEventListener('click', clearReply);
+
+    function renderReactionsInto(container, msgId, reactionsJson) {
+      container.innerHTML = '';
+      let map = {};
+      try { map = JSON.parse(reactionsJson || '{}'); } catch (e) {}
+
+      const counts = {};
+      Object.keys(map).forEach(function(uid) {
+        const em = map[uid];
+counts[em] = (counts[em] || 0) + 1;
+});
+Object.keys(counts).forEach(function(em) {
+const chip = document.createElement('button');
+chip.type = 'button';
+chip.className = 'reaction-chip' + (map[String(currentUser.id)] === em ? ' mine' : '');
+chip.textContent = counts[em] > 1 ? em + ' ' + counts[em] : em;
+chip.addEventListener('click', function() {
+socket.emit('toggle_reaction', { message_id: msgId, emoji: em });
+});
+container.appendChild(chip);
+});
+}
+function renderMessage(msg) {
+const area = document.getElementById('messagesArea');
+const isOutgoing = msg.sender_id === currentUser.id;
+const row = document.createElement('div');
+row.className = 'msg-row ' + (isOutgoing ? 'outgoing' : 'incoming');
+row.dataset.msgId = msg.id;
+if (msg.disappear_after > 0) {
+const expireAtMs = (msg.created_at + msg.disappear_after) * 1000;
+const remainingMs = expireAtMs - Date.now();
+if (remainingMs <= 0) return;
+setTimeout(function() {
+row.classList.add('vanishing');
+setTimeout(function() {
+if (row.parentNode) row.parentNode.removeChild(row);
+}, 400);
+}, remainingMs);
+}
+const bubble = document.createElement('div');
+bubble.className = 'msg-bubble';
+// Quoted Reply Box
+if (msg.reply_preview) {
+const quote = document.createElement('div');
+quote.className = 'reply-quote';
+const qSender = document.createElement('span');
+qSender.className = 'reply-quote-sender';
+qSender.textContent = msg.reply_sender || 'Reply';
+const qText = document.createElement('span');
+qText.className = 'reply-quote-text';
+qText.textContent = msg.reply_preview;
+quote.appendChild(qSender);
+quote.appendChild(qText);
+bubble.appendChild(quote);
+}
+// Media Attachment
+if (msg.media_type !== 'text') {
+const mediaWrap = document.createElement('div');
+mediaWrap.className = 'msg-media';
+if (msg.one_time === 1) {
+if (msg.viewed === 1) {
+const btn = document.createElement('button');
+btn.type = 'button';
+btn.className = 'onetime-btn expired';
+btn.disabled = true;
+btn.textContent = '💣 Opened (One-Time Media)';
+mediaWrap.appendChild(btn);
+} else if (isOutgoing) {
+const note = document.createElement('div');
+note.style.cssText = 'font-size:12px;font-weight:600;color:#247bc4;';
+note.textContent = '🔒 Sent 1x One-Time ' + msg.media_type;
+mediaWrap.appendChild(note);
+} else {
+const btn = document.createElement('button');
+btn.type = 'button';
+btn.className = 'onetime-btn';
+btn.textContent = '👁️ Tap to View Once (' + msg.media_type + ')';
+btn.addEventListener('click', function() { openOneTimeMedia(msg.id); });
+mediaWrap.appendChild(btn);
+}
+} else if (msg.file_url) {
+if (msg.media_type === 'image') {
+const img = document.createElement('img');
+img.src = msg.file_url;
+img.addEventListener('click', function() { window.open(msg.file_url, '_blank'); });
+mediaWrap.appendChild(img);
+} else if (msg.media_type === 'video') {
+const vid = document.createElement('video');
+vid.src = msg.file_url;
+vid.controls = true;
+mediaWrap.appendChild(vid);
+} else if (msg.media_type === 'audio') {
+const aud = document.createElement('audio');
+aud.src = msg.file_url;
+aud.controls = true;
+mediaWrap.appendChild(aud);
+} else {
+const link = document.createElement('a');
+link.className = 'doc-card';
+link.href = msg.file_url;
+link.download = msg.file_name || 'file';
+const icon = document.createElement('span');
+icon.className = 'doc-icon';
+icon.textContent = '📄';
+const details = document.createElement('div');
+details.className = 'doc-details';
+const fName = document.createElement('span');
+fName.textContent = msg.file_name || 'Attachment';
+const fSize = document.createElement('small');
+fSize.textContent = msg.file_size ? (msg.file_size / (1024 * 1024)).toFixed(2) + ' MB' : 'Document';
+details.appendChild(fName);
+details.appendChild(fSize);
+link.appendChild(icon);
+link.appendChild(details);
+mediaWrap.appendChild(link);
+}
+}
+bubble.appendChild(mediaWrap);
+}
+// Message Text
+if (msg.text) {
+const textDiv = document.createElement('div');
+textDiv.className = 'msg-text';
+textDiv.textContent = msg.text;
+bubble.appendChild(textDiv);
+}
+// Bottom Bar: Emoji Reactions (left) + Small Time & Double Ticks (bottom-right)
+const bottomBar = document.createElement('div');
+bottomBar.className = 'msg-bottom-bar';
+const chipsDiv = document.createElement('div');
+chipsDiv.className = 'reaction-chips';
+renderReactionsInto(chipsDiv, msg.id, msg.reactions);
+const footerDiv = document.createElement('div');
+footerDiv.className = 'msg-footer';
+if (msg.disappear_after > 0) {
+const timerSpan = document.createElement('span');
+timerSpan.className = 'timer-badge';
+timerSpan.textContent = '⏱ ' + formatTimerLabel(msg.disappear_after);
+footerDiv.appendChild(timerSpan);
+}
+const timeSpan = document.createElement('span');
+timeSpan.className = 'msg-time';
+timeSpan.textContent = new Date(msg.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+footerDiv.appendChild(timeSpan);
+if (isOutgoing) {
+const ticksSpan = document.createElement('span');
+ticksSpan.className = 'ticks' + (msg.is_read ? ' read' : '');
+ticksSpan.textContent = msg.is_read ? '✓✓' : '✓';
+footerDiv.appendChild(ticksSpan);
+}
+bottomBar.appendChild(chipsDiv);
+bottomBar.appendChild(footerDiv);
+bubble.appendChild(bottomBar);
+// Hover Actions (Emoji React + Reply)
+const actions = document.createElement('div');
+actions.className = 'msg-actions';
+const reactBtn = document.createElement('button');
+reactBtn.type = 'button';
+reactBtn.className = 'action-circle-btn';
+reactBtn.title = 'React with emoji';
+reactBtn.textContent = '😊';
+const popover = document.createElement('div');
+popover.className = 'emoji-popover hidden';
+QUICK_EMOJIS.forEach(function(em) {
+const choice = document.createElement('button');
+choice.type = 'button';
+choice.className = 'emoji-choice';
+choice.textContent = em;
+choice.addEventListener('click', function(ev) {
+ev.stopPropagation();
+popover.classList.add('hidden');
+socket.emit('toggle_reaction', { message_id: msg.id, emoji: em });
+});
+popover.appendChild(choice);
+});
+reactBtn.addEventListener('click', function(ev) {
+ev.stopPropagation();
+document.querySelectorAll('.emoji-popover').forEach(function(p) {
+if (p !== popover) p.classList.add('hidden');
+});
+popover.classList.toggle('hidden');
+});
+const replyBtn = document.createElement('button');
+replyBtn.type = 'button';
+replyBtn.className = 'action-circle-btn';
+replyBtn.title = 'Reply to this message';
+replyBtn.textContent = '↩';
+replyBtn.addEventListener('click', function() { setReply(msg); });
+actions.appendChild(reactBtn);
+actions.appendChild(replyBtn);
+actions.appendChild(popover);
+if (isOutgoing) {
+row.appendChild(actions);
+row.appendChild(bubble);
+} else {
+row.appendChild(bubble);
+row.appendChild(actions);
+}
+area.appendChild(row);
+area.scrollTop = area.scrollHeight;
+}
+document.addEventListener('click', function() {
+document.querySelectorAll('.emoji-popover').forEach(function(p) {
+p.classList.add('hidden');
+});
+});
+window.openOneTimeMedia = async function(msgId) {
+const res = await fetch('/api/messages/' + msgId + '/view-once', { method: 'POST' });
+const data = await res.json();
+if (!res.ok) return alert(data.error);
+const content = document.getElementById('oneTimeContent');
+content.innerHTML = '';
+if (data.media_type === 'image') {
+const img = document.createElement('img');
+img.src = data.file_url;
+content.appendChild(img);
+} else if (data.media_type === 'video') {
+const vid = document.createElement('video');
+vid.src = data.file_url;
+vid.controls = true;
+vid.autoplay = true;
+content.appendChild(vid);
+} else if (data.media_type === 'audio') {
+const aud = document.createElement('audio');
+aud.src = data.file_url;
+aud.controls = true;
+aud.autoplay = true;
+content.appendChild(aud);
+} else {
+const a = document.createElement('a');
+a.href = data.file_url;
+a.target = '_blank';
+a.textContent = 'Open Document: ' + (data.file_name || 'file');
+content.appendChild(a);
+}
+document.getElementById('oneTimeModal').classList.remove('hidden');
+};
+document.getElementById('closeModalBtn').addEventListener('click', function() {
+document.getElementById('oneTimeContent').innerHTML = '';
+document.getElementById('oneTimeModal').classList.add('hidden');
+});
+function connectSocket() {
+socket = io();
+socket.on('online_users', function(ids) {
+onlineUserIds = new Set(ids);
+renderUsers();
+updatePeerSubtitle();
+});
+socket.on('new_message', function(msg) {
+if (!selectedPeer) return;
+const isCurrentChat =
+(msg.sender_id === currentUser.id && msg.receiver_id === selectedPeer.id) ||
+(msg.sender_id === selectedPeer.id && msg.receiver_id === currentUser.id);
+if (isCurrentChat) {
+renderMessage(msg);
+if (msg.sender_id === selectedPeer.id) {
+socket.emit('mark_read', { sender_id: selectedPeer.id });
+}
+}
+});
+socket.on('message_reacted', function(payload) {
+const row = document.querySelector('.msg-row[data-msg-id="' + payload.id + '"]');
+if (row) {
+const chips = row.querySelector('.reaction-chips');
+if (chips) renderReactionsInto(chips, payload.id, payload.reactions);
+}
+});
+socket.on('messages_read', function(payload) {
+if (selectedPeer && selectedPeer.id === payload.reader_id) {
+document.querySelectorAll('.msg-row.outgoing .ticks').forEach(function(el) {
+el.textContent = '✓✓';
+el.classList.add('read');
+});
+}
+});
+socket.on('one_time_opened', function(payload) {
+const row = document.querySelector('.msg-row[data-msg-id="' + payload.id + '"]');
+if (row) {
+const mediaWrap = row.querySelector('.msg-media');
+if (mediaWrap) {
+mediaWrap.innerHTML = '';
+const btn = document.createElement('button');
+btn.type = 'button';
+btn.className = 'onetime-btn expired';
+btn.disabled = true;
+btn.textContent = '💣 Opened (One-Time Media)';
+mediaWrap.appendChild(btn);
+}
+}
+});
+socket.on('user_typing', function(payload) {
+if (selectedPeer && selectedPeer.id === payload.sender_id) {
+document.getElementById('peerSubtitle').textContent = 'typing...';
+clearTimeout(typingTimeout);
+typingTimeout = setTimeout(updatePeerSubtitle, 1500);
+}
+});
+}
+const fileInput = document.getElementById('fileInput');
+document.getElementById('attachBtn').addEventListener('click', function() {
+fileInput.click();
+});
+fileInput.addEventListener('change', function() {
+const files = fileInput.files;
+if (!files || files.length === 0) return;
+const file = files[0];
+if (file.size > 30 * 1024 * 1024) {
+alert('File size must be 30 MB or less.');
+fileInput.value = '';
+return;
+}
+selectedFile = file;
+document.getElementById('attachmentName').textContent = file.name + ' (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)';
+document.getElementById('attachmentBar').classList.remove('hidden');
+});
+document.getElementById('clearFileBtn').addEventListener('click', clearAttachment);
+function clearAttachment() {
+selectedFile = null;
+fileInput.value = '';
+document.getElementById('oneTimeCheck').checked = false;
+document.getElementById('attachmentBar').classList.add('hidden');
+}
+document.getElementById('messageForm').addEventListener('submit', async function(e) {
+e.preventDefault();
+if (!selectedPeer) return;
+const text = document.getElementById('msgInput').value.trim();
+if (!text && !selectedFile) return;
+const sendBtn = document.getElementById('sendBtn');
+sendBtn.disabled = true;
+let mediaPayload = { media_type: 'text' };
+if (selectedFile) {
+const formData = new FormData();
+formData.append('file', selectedFile);
+const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
+const uploadData = await uploadRes.json();
+if (!uploadRes.ok) {
+alert(uploadData.error || 'Upload failed');
+sendBtn.disabled = false;
+return;
+}
+mediaPayload = {
+media_type: uploadData.media_type,
+file_url: uploadData.file_url,
+file_name: uploadData.file_name,
+file_size: uploadData.file_size,
+one_time: document.getElementById('oneTimeCheck').checked
+};
+}
+const disappearSeconds = Number(document.getElementById('disappearSelect').value) || 0;
+socket.emit('send_message', {
+receiver_id: selectedPeer.id,
+text: text,
+media_type: mediaPayload.media_type,
+file_url: mediaPayload.file_url,
+file_name: mediaPayload.file_name,
+file_size: mediaPayload.file_size,
+one_time: mediaPayload.one_time,
+disappear_after: disappearSeconds,
+reply_to_id: replyTarget ? replyTarget.id : null,
+reply_preview: replyTarget ? replyTarget.preview : null,
+reply_sender: replyTarget ? replyTarget.sender : null
+});
+document.getElementById('msgInput').value = '';
+clearAttachment();
+clearReply();
+sendBtn.disabled = false;
+});
+document.getElementById('msgInput').addEventListener('input', function() {
+if (selectedPeer && socket) {
+socket.emit('typing', { receiver_id: selectedPeer.id });
+}
+});
+document.getElementById('userSearch').addEventListener('input', renderUsers);
+document.getElementById('logoutBtn').addEventListener('click', async function() {
+await fetch('/api/logout', { method: 'POST' });
+if (socket) socket.disconnect();
+window.location.href = '/login.html';
+});
+init();
+  </script>
